@@ -1,0 +1,17 @@
+SELECT 'CREATE DATABASE finflow_expense' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'finflow_expense')\gexec
+SELECT 'CREATE DATABASE finflow_budget' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'finflow_budget')\gexec
+SELECT 'CREATE DATABASE finflow_user' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'finflow_user')\gexec
+SELECT 'CREATE DATABASE finflow_profile' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'finflow_profile')\gexec
+SELECT 'CREATE DATABASE finflow_organization' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'finflow_organization')\gexec
+SELECT 'CREATE DATABASE finflow_workspace' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'finflow_workspace')\gexec
+SELECT 'CREATE DATABASE finflow_rbac' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'finflow_rbac')\gexec
+SELECT 'CREATE DATABASE finflow_billing' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'finflow_billing')\gexec
+SELECT 'CREATE DATABASE finflow_filestorage' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'finflow_filestorage')\gexec
+SELECT 'CREATE DATABASE finflow_notification' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'finflow_notification')\gexec
+SELECT 'CREATE DATABASE finflow_email' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'finflow_email')\gexec
+SELECT 'CREATE DATABASE finflow_sms' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'finflow_sms')\gexec
+SELECT 'CREATE DATABASE finflow_audit' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'finflow_audit')\gexec
+SELECT 'CREATE DATABASE finflow_search' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'finflow_search')\gexec
+SELECT 'CREATE DATABASE finflow_analytics' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'finflow_analytics')\gexec
+SELECT 'CREATE DATABASE finflow_recommendation' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'finflow_recommendation')\gexec
+SELECT 'CREATE DATABASE finflow_ai' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'finflow_ai')\gexec

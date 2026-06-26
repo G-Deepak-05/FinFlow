@@ -1,0 +1,72 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: auth-service
+  namespace: finflow-dev
+  labels:
+    app: auth
+spec:
+  ports:
+    - port: 8000
+      targetPort: 8000
+      name: http
+  selector:
+    app: auth
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: auth-deployment
+  namespace: finflow-dev
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: auth
+  template:
+    metadata:
+      labels:
+        app: auth
+    spec:
+      containers:
+        - name: auth
+          image: finflow-auth:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8000
+              name: http
+          env:
+            - name: POSTGRES_SERVER
+              value: postgres
+            - name: POSTGRES_USER
+              value: postgres
+            - name: POSTGRES_PASSWORD
+              value: postgres
+            - name: POSTGRES_DB
+              value: finflow_auth
+            - name: REDIS_HOST
+              value: redis
+            - name: COOKIE_SECURE
+              value: "False"
+            - name: JWT_PRIVATE_KEY_PATH
+              value: "/app/certs/private_key.pem"
+            - name: JWT_PUBLIC_KEY_PATH
+              value: "/app/certs/public_key.pem"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 15
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 10
+            periodSeconds: 5
+          volumeMounts:
+            - name: certs-volume
+              mountPath: /app/certs
+      volumes:
+        - name: certs-volume
+          emptyDir: {}

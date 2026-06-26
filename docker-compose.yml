@@ -1,0 +1,649 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: finflow-postgres
+    restart: always
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: finflow_auth
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init-db.sql:/docker-entrypoint-initdb.d/init-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: finflow-redis
+    restart: always
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  auth:
+    build:
+      context: ./services/auth
+      dockerfile: Dockerfile
+    container_name: finflow-auth
+    restart: always
+    environment:
+      POSTGRES_SERVER: db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: finflow_auth
+      REDIS_HOST: redis
+      COOKIE_SECURE: "False"
+      JWT_PRIVATE_KEY_PATH: "certs/private_key.pem"
+      JWT_PUBLIC_KEY_PATH: "certs/public_key.pem"
+      PYTHONUNBUFFERED: "1"
+    ports:
+      - "8000:8000"
+      - "50051:50051" # gRPC Port
+    volumes:
+      - ./services/auth/certs:/app/certs
+      - ./services/auth:/app
+      - ./protos:/app/protos
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  kafka:
+    image: confluentinc/cp-kafka:7.6.0
+    container_name: finflow-kafka
+    ports:
+      - "9092:9092"
+      - "29092:29092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: 'CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT'
+      KAFKA_ADVERTISED_LISTENERS: 'PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9092'
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_PROCESS_ROLES: 'broker,controller'
+      KAFKA_CONTROLLER_QUORUM_VOTERS: '1@kafka:29093'
+      KAFKA_LISTENERS: 'PLAINTEXT://0.0.0.0:29092,CONTROLLER://0.0.0.0:29093,PLAINTEXT_HOST://0.0.0.0:9092'
+      KAFKA_INTER_BROKER_LISTENER_NAME: 'PLAINTEXT'
+      KAFKA_CONTROLLER_LISTENER_NAMES: 'CONTROLLER'
+      KAFKA_LOG_DIRS: '/tmp/kraft-combined-logs'
+      CLUSTER_ID: 'MkU3OEVBNTcwNTJENDM2Qk'
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z localhost 9092"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.12.0
+    container_name: finflow-elasticsearch
+    environment:
+      - discovery.type=single-node
+      - ES_JAVA_OPTS=-Xms512m -Xmx512m
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+    ports:
+      - "9200:9200"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:9200/_cluster/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+  minio:
+    image: minio/minio:latest
+    container_name: finflow-minio
+    restart: always
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    command: server /data --console-address ":9001"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  expense:
+    build:
+      context: ./services/expense
+      dockerfile: Dockerfile
+    container_name: finflow-expense
+    restart: always
+    environment:
+      POSTGRES_SERVER: db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: finflow_expense
+      REDIS_HOST: redis
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ACCESS_KEY: minioadmin
+      MINIO_SECRET_KEY: minioadmin
+      AUTH_GRPC_SERVER: auth:50051
+      PYTHONUNBUFFERED: "1"
+    ports:
+      - "8001:8000"
+    volumes:
+      - ./services/expense:/app
+      - ./protos:/app/protos
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+
+  expense-worker:
+    build:
+      context: ./services/expense
+      dockerfile: Dockerfile
+    container_name: finflow-expense-worker
+    restart: always
+    entrypoint: celery -A app.tasks.import_task.celery_app worker --loglevel=info
+    environment:
+      POSTGRES_SERVER: db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: finflow_expense
+      REDIS_HOST: redis
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ACCESS_KEY: minioadmin
+      MINIO_SECRET_KEY: minioadmin
+      AUTH_GRPC_SERVER: auth:50051
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      - ./services/expense:/app
+      - ./protos:/app/protos
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+
+  budget:
+    build:
+      context: ./services/budget
+      dockerfile: Dockerfile
+    container_name: finflow-budget
+    restart: always
+    environment:
+      POSTGRES_SERVER: db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: finflow_budget
+      REDIS_HOST: redis
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      AUTH_GRPC_SERVER: auth:50051
+      PYTHONUNBUFFERED: "1"
+    ports:
+      - "8002:8000"
+    volumes:
+      - ./services/budget:/app
+      - ./protos:/app/protos
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+
+  user:
+    build:
+      context: ./services/user
+      dockerfile: Dockerfile
+    container_name: finflow-user
+    restart: always
+    environment:
+      POSTGRES_SERVER: db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: finflow_user
+      REDIS_HOST: redis
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      AUTH_GRPC_SERVER: auth:50051
+      PYTHONUNBUFFERED: "1"
+    ports:
+      - "8003:8000"
+    volumes:
+      - ./services/user:/app
+      - ./protos:/app/protos
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  profile:
+    build:
+      context: ./services/profile
+      dockerfile: Dockerfile
+    container_name: finflow-profile
+    restart: always
+    environment:
+      POSTGRES_SERVER: db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: finflow_profile
+      REDIS_HOST: redis
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      AUTH_GRPC_SERVER: auth:50051
+      PYTHONUNBUFFERED: "1"
+    ports:
+      - "8004:8000"
+    volumes:
+      - ./services/profile:/app
+      - ./protos:/app/protos
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  organization:
+    build:
+      context: ./services/organization
+      dockerfile: Dockerfile
+    container_name: finflow-organization
+    restart: always
+    environment:
+      POSTGRES_SERVER: db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: finflow_organization
+      REDIS_HOST: redis
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      AUTH_GRPC_SERVER: auth:50051
+      PYTHONUNBUFFERED: "1"
+    ports:
+      - "8005:8000"
+    volumes:
+      - ./services/organization:/app
+      - ./protos:/app/protos
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  workspace:
+    build:
+      context: ./services/workspace
+      dockerfile: Dockerfile
+    container_name: finflow-workspace
+    restart: always
+    environment:
+      POSTGRES_SERVER: db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: finflow_workspace
+      REDIS_HOST: redis
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      AUTH_GRPC_SERVER: auth:50051
+      PYTHONUNBUFFERED: "1"
+    ports:
+      - "8006:8000"
+    volumes:
+      - ./services/workspace:/app
+      - ./protos:/app/protos
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  rbac:
+    build:
+      context: ./services/rbac
+      dockerfile: Dockerfile
+    container_name: finflow-rbac
+    restart: always
+    environment:
+      POSTGRES_SERVER: db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: finflow_rbac
+      REDIS_HOST: redis
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      AUTH_GRPC_SERVER: auth:50051
+      PYTHONUNBUFFERED: "1"
+    ports:
+      - "8007:8000"
+    volumes:
+      - ./services/rbac:/app
+      - ./protos:/app/protos
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  billing:
+    build:
+      context: ./services/billing
+      dockerfile: Dockerfile
+    container_name: finflow-billing
+    restart: always
+    environment:
+      POSTGRES_SERVER: db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: finflow_billing
+      REDIS_HOST: redis
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      AUTH_GRPC_SERVER: auth:50051
+      PYTHONUNBUFFERED: "1"
+    ports:
+      - "8008:8000"
+    volumes:
+      - ./services/billing:/app
+      - ./protos:/app/protos
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  filestorage:
+    build:
+      context: ./services/filestorage
+      dockerfile: Dockerfile
+    container_name: finflow-filestorage
+    restart: always
+    environment:
+      POSTGRES_SERVER: db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: finflow_filestorage
+      REDIS_HOST: redis
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      AUTH_GRPC_SERVER: auth:50051
+      PYTHONUNBUFFERED: "1"
+    ports:
+      - "8009:8000"
+    volumes:
+      - ./services/filestorage:/app
+      - ./protos:/app/protos
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  notification:
+    build:
+      context: ./services/notification
+      dockerfile: Dockerfile
+    container_name: finflow-notification
+    restart: always
+    environment:
+      POSTGRES_SERVER: db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: finflow_notification
+      REDIS_HOST: redis
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      AUTH_GRPC_SERVER: auth:50051
+      PYTHONUNBUFFERED: "1"
+    ports:
+      - "8010:8000"
+    volumes:
+      - ./services/notification:/app
+      - ./protos:/app/protos
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  email:
+    build:
+      context: ./services/email
+      dockerfile: Dockerfile
+    container_name: finflow-email
+    restart: always
+    environment:
+      POSTGRES_SERVER: db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: finflow_email
+      REDIS_HOST: redis
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      AUTH_GRPC_SERVER: auth:50051
+      PYTHONUNBUFFERED: "1"
+    ports:
+      - "8011:8000"
+    volumes:
+      - ./services/email:/app
+      - ./protos:/app/protos
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  sms:
+    build:
+      context: ./services/sms
+      dockerfile: Dockerfile
+    container_name: finflow-sms
+    restart: always
+    environment:
+      POSTGRES_SERVER: db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: finflow_sms
+      REDIS_HOST: redis
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      AUTH_GRPC_SERVER: auth:50051
+      PYTHONUNBUFFERED: "1"
+    ports:
+      - "8012:8000"
+    volumes:
+      - ./services/sms:/app
+      - ./protos:/app/protos
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  audit:
+    build:
+      context: ./services/audit
+      dockerfile: Dockerfile
+    container_name: finflow-audit
+    restart: always
+    environment:
+      POSTGRES_SERVER: db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: finflow_audit
+      REDIS_HOST: redis
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      AUTH_GRPC_SERVER: auth:50051
+      PYTHONUNBUFFERED: "1"
+    ports:
+      - "8013:8000"
+    volumes:
+      - ./services/audit:/app
+      - ./protos:/app/protos
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  search:
+    build:
+      context: ./services/search
+      dockerfile: Dockerfile
+    container_name: finflow-search
+    restart: always
+    environment:
+      POSTGRES_SERVER: db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: finflow_search
+      REDIS_HOST: redis
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      AUTH_GRPC_SERVER: auth:50051
+      PYTHONUNBUFFERED: "1"
+    ports:
+      - "8014:8000"
+    volumes:
+      - ./services/search:/app
+      - ./protos:/app/protos
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  analytics:
+    build:
+      context: ./services/analytics
+      dockerfile: Dockerfile
+    container_name: finflow-analytics
+    restart: always
+    environment:
+      POSTGRES_SERVER: db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: finflow_analytics
+      REDIS_HOST: redis
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      AUTH_GRPC_SERVER: auth:50051
+      PYTHONUNBUFFERED: "1"
+    ports:
+      - "8015:8000"
+    volumes:
+      - ./services/analytics:/app
+      - ./protos:/app/protos
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  recommendation:
+    build:
+      context: ./services/recommendation
+      dockerfile: Dockerfile
+    container_name: finflow-recommendation
+    restart: always
+    environment:
+      POSTGRES_SERVER: db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: finflow_recommendation
+      REDIS_HOST: redis
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      AUTH_GRPC_SERVER: auth:50051
+      PYTHONUNBUFFERED: "1"
+    ports:
+      - "8016:8000"
+    volumes:
+      - ./services/recommendation:/app
+      - ./protos:/app/protos
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  ai:
+    build:
+      context: ./services/ai
+      dockerfile: Dockerfile
+    container_name: finflow-ai
+    restart: always
+    environment:
+      POSTGRES_SERVER: db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: finflow_ai
+      REDIS_HOST: redis
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      AUTH_GRPC_SERVER: auth:50051
+      PYTHONUNBUFFERED: "1"
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+    ports:
+      - "8017:8000"
+    volumes:
+      - ./services/ai:/app
+      - ./protos:/app/protos
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  gateway:
+    image: traefik:v3.0
+    container_name: finflow-gateway
+    restart: always
+    ports:
+      - "80:80"
+      - "8080:8080"
+    volumes:
+      - ./gateway/traefik.yaml:/etc/traefik/traefik.yaml:ro
+      - ./gateway/dynamic.yaml:/etc/traefik/dynamic.yaml:ro
+    depends_on:
+      - auth
+      - expense
+      - budget
+      - user
+      - profile
+      - organization
+      - workspace
+      - rbac
+      - billing
+      - filestorage
+      - notification
+      - email
+      - sms
+      - audit
+      - search
+      - analytics
+      - recommendation
+      - ai
+      - frontend
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: finflow-frontend
+    restart: always
+    ports:
+      - "3000:3000"
+
+volumes:
+  postgres_data:
+
