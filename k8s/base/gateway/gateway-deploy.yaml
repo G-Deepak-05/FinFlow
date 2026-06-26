@@ -1,0 +1,91 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api-gateway
+  labels:
+    app: api-gateway
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: api-gateway
+  template:
+    metadata:
+      labels:
+        app: api-gateway
+    spec:
+      containers:
+        - name: traefik
+          image: traefik:v3.0
+          ports:
+            - containerPort: 80
+          volumeMounts:
+            - name: config
+              mountPath: /etc/traefik
+          env:
+            - name: TRAEFIK_LOG_LEVEL
+              value: INFO
+      volumes:
+        - name: config
+          configMap:
+            name: api-gateway-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api-gateway
+spec:
+  selector:
+    app: api-gateway
+  ports:
+    - protocol: TCP
+      port: 80
+      targetPort: 80
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: api-gateway-config
+ data:
+  traefik.yaml: |
+    entryPoints:
+      web:
+        address: ":80"
+    providers:
+      file:
+        filename: "/etc/traefik/dynamic.yaml"
+        watch: true
+    api:
+      insecure: true
+      dashboard: true
+  dynamic.yaml: |
+    http:
+      routers:
+        auth-router:
+          rule: "PathPrefix(`/api/v1/auth`)"
+          service: auth-service
+          entryPoints:
+            - web
+        budget-router:
+          rule: "PathPrefix(`/api/v1/budget`)"
+          service: budget-service
+          entryPoints:
+            - web
+        expense-router:
+          rule: "PathPrefix(`/api/v1/expense`)"
+          service: expense-service
+          entryPoints:
+            - web
+      services:
+        auth-service:
+          loadBalancer:
+            servers:
+              - url: "http://auth:8000"
+        budget-service:
+          loadBalancer:
+            servers:
+              - url: "http://budget:8000"
+        expense-service:
+          loadBalancer:
+            servers:
+              - url: "http://expense:8000"

@@ -1,0 +1,179 @@
+http:
+  routers:
+    auth:
+      rule: "PathPrefix(`/api/v1/auth`)"
+      service: "auth-service"
+      entryPoints:
+        - "web"
+    budget:
+      rule: "PathPrefix(`/api/v1/budget`)"
+      service: "budget-service"
+      entryPoints:
+        - "web"
+    expense:
+      rule: "PathPrefix(`/api/v1/expense`)"
+      service: "expense-service"
+      entryPoints:
+        - "web"
+    # NEW SERVICES -------------------------------------------------
+    user:
+      rule: "PathPrefix(`/api/v1/user`)"
+      service: "user-service"
+      entryPoints:
+        - "web"
+    profile:
+      rule: "PathPrefix(`/api/v1/profile`)"
+      service: "profile-service"
+      entryPoints:
+        - "web"
+    organization:
+      rule: "PathPrefix(`/api/v1/organization`)"
+      service: "organization-service"
+      entryPoints:
+        - "web"
+    workspace:
+      rule: "PathPrefix(`/api/v1/workspace`)"
+      service: "workspace-service"
+      entryPoints:
+        - "web"
+    rbac:
+      rule: "PathPrefix(`/api/v1/rbac`)"
+      service: "rbac-service"
+      entryPoints:
+        - "web"
+    notification:
+      rule: "PathPrefix(`/api/v1/notification`)"
+      service: "notification-service"
+      entryPoints:
+        - "web"
+    email:
+      rule: "PathPrefix(`/api/v1/email`)"
+      service: "email-service"
+      entryPoints:
+        - "web"
+    sms:
+      rule: "PathPrefix(`/api/v1/sms`)"
+      service: "sms-service"
+      entryPoints:
+        - "web"
+    ai:
+      rule: "PathPrefix(`/api/v1/ai`)"
+      service: "ai-service"
+      entryPoints:
+        - "web"
+    search:
+      rule: "PathPrefix(`/api/v1/search`)"
+      service: "search-service"
+      entryPoints:
+        - "web"
+    recommendation:
+      rule: "PathPrefix(`/api/v1/recommendation`)"
+      service: "recommendation-service"
+      entryPoints:
+        - "web"
+    billing:
+      rule: "PathPrefix(`/api/v1/billing`)"
+      service: "billing-service"
+      entryPoints:
+        - "web"
+    audit:
+      rule: "PathPrefix(`/api/v1/audit`)"
+      service: "audit-service"
+      entryPoints:
+        - "web"
+    analytics:
+      rule: "PathPrefix(`/api/v1/analytics`)"
+      service: "analytics-service"
+      entryPoints:
+        - "web"
+    filestorage:
+      rule: "PathPrefix(`/api/v1/filestorage`)"
+      service: "filestorage-service"
+      entryPoints:
+        - "web"
+    frontend:
+      rule: "PathPrefix(`/`)"
+      service: "frontend-service"
+      entryPoints:
+        - "web"
+
+
+  services:
+    auth-service:
+      loadBalancer:
+        servers:
+          - url: "http://auth:8000"
+    budget-service:
+      loadBalancer:
+        servers:
+          - url: "http://budget:8000"
+    expense-service:
+      loadBalancer:
+        servers:
+          - url: "http://expense:8000"
+    # NEW SERVICE BACKENDS -----------------------------------------
+    user-service:
+      loadBalancer:
+        servers:
+          - url: "http://user:8000"
+    profile-service:
+      loadBalancer:
+        servers:
+          - url: "http://profile:8000"
+    organization-service:
+      loadBalancer:
+        servers:
+          - url: "http://organization:8000"
+    workspace-service:
+      loadBalancer:
+        servers:
+          - url: "http://workspace:8000"
+    rbac-service:
+      loadBalancer:
+        servers:
+          - url: "http://rbac:8000"
+    notification-service:
+      loadBalancer:
+        servers:
+          - url: "http://notification:8000"
+    email-service:
+      loadBalancer:
+        servers:
+          - url: "http://email:8000"
+    sms-service:
+      loadBalancer:
+        servers:
+          - url: "http://sms:8000"
+    ai-service:
+      loadBalancer:
+        servers:
+          - url: "http://ai:8000"
+    search-service:
+      loadBalancer:
+        servers:
+          - url: "http://search:8000"
+    recommendation-service:
+      loadBalancer:
+        servers:
+          - url: "http://recommendation:8000"
+    billing-service:
+      loadBalancer:
+        servers:
+          - url: "http://billing:8000"
+    audit-service:
+      loadBalancer:
+        servers:
+          - url: "http://audit:8000"
+    analytics-service:
+      loadBalancer:
+        servers:
+          - url: "http://analytics:8000"
+    filestorage-service:
+      loadBalancer:
+        servers:
+          - url: "http://filestorage:8000"
+    frontend-service:
+      loadBalancer:
+        servers:
+          - url: "http://frontend:3000"
+
